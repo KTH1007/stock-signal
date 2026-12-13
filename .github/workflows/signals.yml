@@ -7,6 +7,12 @@ on:
     - cron: "30 22 * * 1-5"   # 미장: 22:30 UTC = 07:30 KST (뉴욕 마감 이후, 서머타임과 무관하게 안전)
     - cron: "0 0 * * 0"       # 일요일 09:00 KST 백테스트 갱신
   workflow_dispatch:
+    inputs:
+      task:
+        description: "실행할 작업"
+        type: choice
+        options: [backtest, kr, us, test-notify]
+        default: backtest
 permissions:
   contents: write
 concurrency: signals
@@ -26,16 +32,26 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - name: 국장 신호
-        if: github.event.schedule == '10 7 * * 1-5'
+        if: github.event.schedule == '10 7 * * 1-5' || inputs.task == 'kr'
         run: python -m signalapp run --market kr
       - name: 미장 신호
-        if: github.event.schedule == '30 22 * * 1-5'
+        if: github.event.schedule == '30 22 * * 1-5' || inputs.task == 'us'
         run: python -m signalapp run --market us
       - name: 백테스트 갱신
-        if: github.event.schedule == '0 0 * * 0' || github.event_name == 'workflow_dispatch'
+        if: github.event.schedule == '0 0 * * 0' || inputs.task == 'backtest'
         run: |
           python -m signalapp backtest --market kr
           python -m signalapp backtest --market us
+      - name: 알림 테스트
+        if: inputs.task == 'test-notify'
+        run: python -m signalapp test-notify
+      - name: 리포트 보관
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reports
+          path: reports/
+          if-no-files-found: ignore
       - name: 상태 저장
         run: |
           git config user.name "signal-bot"
