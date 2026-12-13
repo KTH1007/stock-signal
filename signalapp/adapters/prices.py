@@ -37,22 +37,41 @@ class YahooPriceSource(PriceSource):
     분할과 배당을 반영한 수정 주가(auto_adjust)를 쓴다.
     """
 
-    def __init__(self, batch_size: int = 100):
+    def __init__(self, batch_size: int = 100, retries: int = 2, retry_pause_sec: float = 5.0):
         self.batch_size = batch_size
+        self.retries = retries
+        self.retry_pause_sec = retry_pause_sec
 
     def daily_bars(self, symbols: list[str], start: date) -> dict[str, pd.DataFrame]:
+        out = self._download(symbols, start)
+        for attempt in range(self.retries):
+            missing = [s for s in symbols if s not in out]
+            if not missing:
+                break
+            log.info("yahoo: %d개 빠져서 다시 받음(%d회째)", len(missing), attempt + 1)
+            time.sleep(self.retry_pause_sec * (attempt + 1))
+            out.update(self._download(missing, start))
+        for s in symbols:
+            if s not in out:
+                log.warning("yahoo: %s 데이터 없음", s)
+        return out
+
+    def _download(self, symbols: list[str], start: date) -> dict[str, pd.DataFrame]:
         import yfinance as yf
 
         out: dict[str, pd.DataFrame] = {}
         for i in range(0, len(symbols), self.batch_size):
             batch = symbols[i:i + self.batch_size]
-            raw = yf.download(batch, start=start.isoformat(), interval="1d", auto_adjust=True,
-                              group_by="ticker", progress=False, threads=True)
+            try:
+                raw = yf.download(batch, start=start.isoformat(), interval="1d", auto_adjust=True,
+                                  group_by="ticker", progress=False, threads=True)
+            except Exception as e:
+                log.warning("yahoo: 묶음 다운로드 실패: %s", e)
+                continue
             for sym in batch:
                 try:
                     df = raw[sym] if isinstance(raw.columns, pd.MultiIndex) else raw
                 except KeyError:
-                    log.warning("yahoo: %s 데이터 없음", sym)
                     continue
                 df = normalize(df)
                 if not df.empty:

@@ -186,3 +186,18 @@ def test_naver_price_source_survives_failures():
     src = NaverPriceSource(pause_sec=0, session=ChartSession())
     out = src.daily_bars(["005930", "DOWN", "999990"], date(2024, 1, 1))
     assert list(out) == ["005930"]
+
+
+def test_yahoo_retries_missing(monkeypatch):
+    from signalapp.adapters import prices
+    calls = []
+
+    def fake(self, symbols, start):
+        calls.append(list(symbols))
+        bars = pd.DataFrame({"Open": [1.0], "High": [1.0], "Low": [1.0], "Close": [1.0], "Volume": [1.0]},
+                            index=pd.DatetimeIndex(["2024-01-02"]))
+        return {s: bars for s in symbols if not (s == "SPY" and len(calls) == 1)}
+
+    monkeypatch.setattr(prices.YahooPriceSource, "_download", fake)
+    out = prices.YahooPriceSource(retry_pause_sec=0).daily_bars(["SPY", "AAPL"], date(2024, 1, 1))
+    assert set(out) == {"SPY", "AAPL"} and calls == [["SPY", "AAPL"], ["SPY"]]
