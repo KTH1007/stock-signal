@@ -63,9 +63,12 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--market", choices=["us", "kr"], required=True)
     r.add_argument("--dry-run", action="store_true")
     r.add_argument("--force", action="store_true", help="이미 처리한 날짜여도 다시 계산")
+    r.add_argument("--ignore-regime", action="store_true", help="점검용, --dry-run과 함께만: 시장 필터 무시")
     sub.add_parser("test-notify")
     sub.add_parser("diag")
     args = p.parse_args(argv)
+    if getattr(args, "ignore_regime", False) and not args.dry_run:
+        p.error("--ignore-regime은 --dry-run과 함께만 쓸 수 있습니다")
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     data_dir = Path(os.environ.get("SIGNAL_DATA_DIR", "data"))
@@ -114,4 +117,4 @@ def _run_command(args, market, strategies, state_store, stats_store, notifier_ki
     else:
         notifier = ConsoleNotifier() if args.dry_run else build_notifier(notifier_kind)
         SignalService(market, strategies, RegimeFilter(), state_store, stats_store, notifier).run(
-            force=args.force, save=not args.dry_run)
+            force=args.force, save=not args.dry_run, ignore_regime=args.ignore_regime)

@@ -11,7 +11,7 @@ on:
       task:
         description: "실행할 작업"
         type: choice
-        options: [backtest, kr, us, test-notify, diag]
+        options: [backtest, kr, us, test-notify, diag, preview]
         default: backtest
       dry_run:
         description: "알림 대신 로그로만 출력하고 상태를 저장하지 않음"
@@ -46,6 +46,11 @@ jobs:
         run: |
           python -m signalapp backtest --market kr
           python -m signalapp backtest --market us
+      - name: 시장 필터 무시 미리보기(점검용, 저장 안 함)
+        if: inputs.task == 'preview'
+        run: |
+          python -m signalapp run --market kr --dry-run --ignore-regime
+          python -m signalapp run --market us --dry-run --ignore-regime
       - name: 데이터 소스 점검
         if: inputs.task == 'diag'
         run: python -m signalapp diag

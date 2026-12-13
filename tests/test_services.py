@@ -114,3 +114,11 @@ def test_messages_split_and_keep_disclaimer():
     assert all(DISCLAIMER in body for _, body in msgs)
     assert all(len(body) <= 1000 for _, body in msgs)
     assert msgs[0][0].startswith("미장 2024-01-02 매수 40 매도 0 (1/")
+
+
+def test_ignore_regime_for_preview(tmp_path):
+    data = _data([150.0])
+    n = len(data["BENCH"])
+    data["BENCH"] = make_bars(list(np.full(n - 1, 200.0)) + [100.0])
+    sigs = _service(tmp_path, data, data["AAA"].index[-1].date()).run(save=False, ignore_regime=True)
+    assert [s.side for s in sigs] == [Side.BUY]

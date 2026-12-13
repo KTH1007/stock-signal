@@ -98,7 +98,8 @@ class SignalService:
         self.today = today or date.today()
         self.lookback_days = lookback_days
 
-    def run(self, force: bool = False, save: bool = True) -> list[Signal]:
+    def run(self, force: bool = False, save: bool = True, ignore_regime: bool = False) -> list[Signal]:
+        """ignore_regime은 점검용: 시장 필터가 막혀 있어도 신호 계산 경로를 끝까지 돌려 본다."""
         m = self.market
         state = self.state_store.load(m.key)
         start = self.today - timedelta(days=self.lookback_days)
@@ -110,7 +111,7 @@ class SignalService:
         if not force and state.last_bar_date and last_date <= state.last_bar_date:
             log.info("%s: 새 일봉 없음(마지막 %s). 건너뜀", m.label, last_date)
             return []
-        regime_ok = bool(self.regime.allowed(bench).iloc[-1])
+        regime_ok = ignore_regime or bool(self.regime.allowed(bench).iloc[-1])
 
         instruments = {i.symbol: i for i in m.universe.instruments()}
         for p in state.positions:
