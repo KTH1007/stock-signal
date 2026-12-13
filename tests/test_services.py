@@ -1,0 +1,116 @@
+from datetime import date
+
+import numpy as np
+import pandas as pd
+
+from signalapp import DISCLAIMER
+from signalapp.adapters.notifiers import ConsoleNotifier
+from signalapp.adapters.storage import JsonStateStore, JsonStatsStore
+from signalapp.costs import CostModel
+from signalapp.domain import Instrument, Side
+from signalapp.markets import MarketConfig
+from signalapp.message import build_messages
+from signalapp.services import BacktestService, SignalService
+from signalapp.strategies import PullbackRsi2, RegimeFilter, default_strategies
+from tests.conftest import FakePrices, FakeUniverse, make_bars
+
+
+def _market(prices, items):
+    return MarketConfig("kr", "국장", prices, FakeUniverse(items), Instrument("BENCH", "지수"),
+                        CostModel(0.0, 0.0), max_positions=5)
+
+
+def _data(n_extra_closes):
+    up = list(np.linspace(100, 160, 260))
+    bench = make_bars(list(np.linspace(100, 200, 260 + len(n_extra_closes))))
+    aaa = make_bars(up + n_extra_closes)
+    flat = make_bars(list(np.full(260 + len(n_extra_closes), 50.0)))
+    return {"BENCH": bench, "AAA": aaa, "BBB": flat}
+
+
+ITEMS = [Instrument("AAA", "에이"), Instrument("BBB", "비")]
+
+
+def _service(tmp_path, data, today, notifier=None, strategies=None):
+    m = _market(FakePrices(data), ITEMS)
+    return SignalService(m, strategies or [PullbackRsi2()], RegimeFilter(), JsonStateStore(tmp_path),
+                         JsonStatsStore(tmp_path), notifier or ConsoleNotifier(), today=today)
+
+
+def test_buy_then_sell_flow(tmp_path):
+    notifier = ConsoleNotifier()
+    day1 = _data([150.0])
+    today = day1["AAA"].index[-1].date()
+    sigs = _service(tmp_path, day1, today, notifier).run()
+    assert [(s.instrument.symbol, s.side) for s in sigs] == [("AAA", Side.BUY)]
+    assert DISCLAIMER in notifier.sent[0][1]
+    assert "백테스트 통계 없음" in notifier.sent[0][1]
+    assert JsonStateStore(tmp_path).load("kr").positions[0].symbol == "AAA"
+
+    # 같은 날 다시 돌리면 아무것도 하지 않는다
+    assert _service(tmp_path, day1, today, notifier).run() == []
+
+    day2 = _data([150.0, 140.0])
+    sigs2 = _service(tmp_path, day2, day2["AAA"].index[-1].date(), notifier).run()
+    assert sigs2 == []  # 아직 5일선 아래
+
+    day3 = _data([150.0, 140.0, 170.0])
+    sigs3 = _service(tmp_path, day3, day3["AAA"].index[-1].date(), notifier).run()
+    assert [(s.instrument.symbol, s.side) for s in sigs3] == [("AAA", Side.SELL)]
+    assert JsonStateStore(tmp_path).load("kr").positions == []
+
+
+def test_regime_off_blocks_buy(tmp_path):
+    data = _data([150.0])
+    n = len(data["BENCH"])
+    data["BENCH"] = make_bars(list(np.full(n - 1, 200.0)) + [100.0])
+    sigs = _service(tmp_path, data, data["AAA"].index[-1].date()).run()
+    assert sigs == []
+
+
+def test_stale_symbol_is_skipped(tmp_path):
+    data = _data([150.0])
+    data["AAA"] = data["AAA"].iloc[:-1]
+    assert _service(tmp_path, data, data["BENCH"].index[-1].date()).run() == []
+
+
+def test_dry_run_does_not_save(tmp_path):
+    data = _data([150.0])
+    _service(tmp_path, data, data["AAA"].index[-1].date()).run(save=False)
+    assert JsonStateStore(tmp_path).load("kr").last_bar_date is None
+
+
+def test_backtest_then_signal_has_stats(tmp_path):
+    rng = np.random.default_rng(7)
+    n = 900
+    walk = 100 * np.exp(np.cumsum(rng.normal(0.0006, 0.02, n)))
+    data = {"BENCH": make_bars(np.linspace(100, 300, n)), "AAA": make_bars(walk),
+            "BBB": make_bars(100 * np.exp(np.cumsum(rng.normal(0.0004, 0.015, n))))}
+    today = data["AAA"].index[-1].date()
+    m = _market(FakePrices(data), ITEMS)
+    payload = BacktestService(m, default_strategies(), RegimeFilter(), JsonStatsStore(tmp_path),
+                              today=today).run(years=2)
+    for key in ("breakout", "pullback"):
+        st = payload["strategies"][key]
+        assert st["trades"] > 0
+        assert 0.0 <= st["win_rate"] <= 1.0
+        assert st["portfolio_mdd"] <= 0.0
+        assert set(payload["symbols"][key]) == {"AAA", "BBB"}
+    # 마지막 봉을 강제로 매수 신호로 만든다
+    data["AAA"] = make_bars(list(np.linspace(100, 160, n - 1)) + [158.0])
+    notifier = ConsoleNotifier()
+    sigs = SignalService(m, [PullbackRsi2()], RegimeFilter(), JsonStateStore(tmp_path), JsonStatsStore(tmp_path),
+                         notifier, today=today).run()
+    assert sigs and sigs[0].strategy_stats is not None and sigs[0].symbol_stats is not None
+    assert "전략 전체" in notifier.sent[0][1]
+
+
+def test_messages_split_and_keep_disclaimer():
+    from signalapp.domain import Signal
+    sigs = [Signal("us", Instrument(f"S{i}", f"종목{i}"), "pullback", "눌림목 반등", Side.BUY,
+                   date(2024, 1, 2), 10.0, "근거 " * 30) for i in range(40)]
+    msgs = build_messages("미장", sigs, max_length=1000)
+    assert len(msgs) > 1
+    assert all(DISCLAIMER in body for _, body in msgs)
+    assert all(len(body) <= 1000 for _, body in msgs)
+    assert msgs[0][0].startswith("미장 2024-01-02 매수 40 매도 0 (1/")

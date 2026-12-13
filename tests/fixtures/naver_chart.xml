@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="EUC-KR" ?>
+<protocol>
+	<chartdata symbol="005930" name="삼성전자" count="3" timeframe="day" precision="0" origintime="19900103">
+		<item data="20241202|0|56500|55000|56000|1000" />
+		<item data="20241203|56500|57000|55800|56200|2000" />
+		<item data="20241204|56000|56900|55500|56800|3000" />
+	</chartdata>
+</protocol>

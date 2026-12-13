@@ -1,0 +1,96 @@
+"""명령줄 진입점.
+
+  python -m signalapp backtest --market us      과거 데이터로 전략 성과 계산(주 1회 권장)
+  python -m signalapp run --market kr           오늘 신호 계산 후 폰으로 알림(장 마감 후)
+  python -m signalapp run --market us --dry-run 알림 대신 화면 출력, 상태 저장 안 함
+  python -m signalapp test-notify               알림이 폰에 오는지 확인
+"""
+from __future__ import annotations
+
+import argparse
+import logging
+import os
+from pathlib import Path
+
+from signalapp import report
+from signalapp.adapters.notifiers import ConsoleNotifier, NtfyNotifier, TelegramNotifier
+from signalapp.adapters.storage import JsonStateStore, JsonStatsStore
+from signalapp.markets import MarketConfig, kr_market, us_market
+from signalapp.ports import Notifier
+from signalapp.services import BacktestService, SignalService
+from signalapp.strategies import RegimeFilter, default_strategies
+
+
+def load_dotenv(path: Path = Path(".env")) -> None:
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+
+
+def build_notifier(kind: str) -> Notifier:
+    if kind == "ntfy":
+        return NtfyNotifier(os.environ.get("SIGNAL_NTFY_TOPIC", ""),
+                            os.environ.get("SIGNAL_NTFY_SERVER", "https://ntfy.sh"))
+    if kind == "telegram":
+        return TelegramNotifier(os.environ.get("SIGNAL_TELEGRAM_TOKEN", ""),
+                                os.environ.get("SIGNAL_TELEGRAM_CHAT_ID", ""))
+    return ConsoleNotifier()
+
+
+def build_market(key: str, data_dir: Path) -> MarketConfig:
+    max_pos = int(os.environ.get("SIGNAL_MAX_POSITIONS", "10"))
+    if key == "us":
+        f = os.environ.get("SIGNAL_US_UNIVERSE_FILE")
+        return us_market(data_dir, max_pos, Path(f) if f else None)
+    f = os.environ.get("SIGNAL_KR_UNIVERSE_FILE")
+    return kr_market(data_dir, max_pos, int(os.environ.get("SIGNAL_KR_TOP", "200")),
+                     int(os.environ.get("SIGNAL_KR_KOSDAQ_TOP", "0")), Path(f) if f else None)
+
+
+def main(argv: list[str] | None = None) -> int:
+    load_dotenv()
+    p = argparse.ArgumentParser(prog="signalapp", description="미장/국장 매매 신호 알림 (주문 기능 없음)")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    b = sub.add_parser("backtest")
+    b.add_argument("--market", choices=["us", "kr"], required=True)
+    b.add_argument("--years", type=int, default=15)
+    r = sub.add_parser("run")
+    r.add_argument("--market", choices=["us", "kr"], required=True)
+    r.add_argument("--dry-run", action="store_true")
+    r.add_argument("--force", action="store_true", help="이미 처리한 날짜여도 다시 계산")
+    sub.add_parser("test-notify")
+    args = p.parse_args(argv)
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    data_dir = Path(os.environ.get("SIGNAL_DATA_DIR", "data"))
+    report_dir = Path(os.environ.get("SIGNAL_REPORT_DIR", "reports"))
+    notifier_kind = os.environ.get("SIGNAL_NOTIFIER", "console")
+    strategies = default_strategies()
+    state_store, stats_store = JsonStateStore(data_dir), JsonStatsStore(data_dir)
+
+    if args.cmd == "test-notify":
+        from signalapp import DISCLAIMER
+        build_notifier(notifier_kind).send("매매 신호 알림 테스트", f"알림이 잘 오는지 확인용입니다.\n\n{DISCLAIMER}")
+        return 0
+
+    market = build_market(args.market, data_dir)
+    if args.cmd == "backtest":
+        payload = BacktestService(market, strategies, RegimeFilter(), stats_store).run(args.years)
+        for key, st in payload["strategies"].items():
+            print(f"{market.label} {key}: 거래 {st['trades']}회, 승률 {st['win_rate'] * 100:.0f}%, "
+                  f"평균 {st['avg_return'] * 100:+.2f}%, 계좌 연 {st['portfolio_cagr'] * 100:+.1f}% "
+                  f"MDD {st['portfolio_mdd'] * 100:.1f}% / 지수 연 {st['benchmark_cagr'] * 100:+.1f}% "
+                  f"MDD {st['benchmark_mdd'] * 100:.1f}%")
+    else:
+        notifier = ConsoleNotifier() if args.dry_run else build_notifier(notifier_kind)
+        SignalService(market, strategies, RegimeFilter(), state_store, stats_store, notifier).run(
+            force=args.force, save=not args.dry_run)
+
+    report.write(report_dir / f"{market.key}.html",
+                 report.render(market.label, stats_store.load(market.key), state_store.load(market.key), strategies))
+    return 0
