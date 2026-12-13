@@ -75,8 +75,9 @@ def main(argv: list[str] | None = None) -> int:
     state_store, stats_store = JsonStateStore(data_dir), JsonStatsStore(data_dir)
 
     if args.cmd == "diag":
-        from signalapp import diag
+        from signalapp import diag, diag2
         diag.run()
+        diag2.run()
         return 0
 
     if args.cmd == "test-notify":
