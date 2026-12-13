@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from signalapp import DISCLAIMER
 from signalapp.domain import Side, Signal
+from signalapp.indicators import fmt_price
 
 
 def pct(x: float) -> str:
@@ -13,9 +14,9 @@ def format_signal(s: Signal) -> str:
     head = f"[{s.side.label}] {s.instrument.name}({s.instrument.symbol}) - {s.strategy_name}"
     lines = [head, f"  근거: {s.reason}"]
     if s.side is Side.BUY:
-        lines.append(f"  기준가: {s.bar_date.isoformat()} 종가 {s.close:,.2f}, 다음 장 시작 때 검토")
+        lines.append(f"  기준가: {s.bar_date.isoformat()} 종가 {fmt_price(s.close)}, 다음 장 시작 때 검토")
     else:
-        lines.append(f"  {s.bar_date.isoformat()} 종가 {s.close:,.2f}, 다음 장 시작 때 매도 검토")
+        lines.append(f"  {s.bar_date.isoformat()} 종가 {fmt_price(s.close)}, 다음 장 시작 때 매도 검토")
     st = s.symbol_stats
     if st is not None and st.trades > 0:
         small = " (표본 적음)" if st.trades < 10 else ""

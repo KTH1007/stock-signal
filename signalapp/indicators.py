@@ -53,3 +53,8 @@ def cagr(equity: pd.Series) -> float:
     if ratio <= 0:
         return -1.0
     return float(np.power(ratio, 1.0 / years) - 1.0)
+
+
+def fmt_price(x: float) -> str:
+    """1,000 이상은 소수점 없이(원화), 그 아래는 소수 둘째 자리(달러)."""
+    return f"{x:,.0f}" if abs(x) >= 1000 else f"{x:,.2f}"

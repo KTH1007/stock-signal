@@ -5,7 +5,7 @@ from abc import ABC, abstractmethod
 
 import pandas as pd
 
-from signalapp.indicators import rolling_max_prior, rolling_min_prior, rsi, sma
+from signalapp.indicators import fmt_price, rolling_max_prior, rolling_min_prior, rsi, sma
 
 
 class Strategy(ABC):
@@ -61,12 +61,12 @@ class TrendBreakout(Strategy):
 
     def describe_entry(self, row: pd.Series) -> str:
         return (
-            f"종가 {row['close']:,.2f}가 직전 {self.entry_window}일 최고 종가 {row['high_n']:,.2f}를 넘었고 "
-            f"{self.trend}일선 {row['sma_trend']:,.2f} 위"
+            f"종가 {fmt_price(row['close'])}가 직전 {self.entry_window}일 최고 종가 {fmt_price(row['high_n'])}를 넘었고 "
+            f"{self.trend}일선 {fmt_price(row['sma_trend'])} 위"
         )
 
     def describe_exit(self, row: pd.Series) -> str:
-        return f"종가 {row['close']:,.2f}가 직전 {self.exit_window}일 최저 종가 {row['low_n']:,.2f} 아래로 내려옴"
+        return f"종가 {fmt_price(row['close'])}가 직전 {self.exit_window}일 최저 종가 {fmt_price(row['low_n'])} 아래로 내려옴"
 
 
 class PullbackRsi2(Strategy):
@@ -99,11 +99,11 @@ class PullbackRsi2(Strategy):
     def describe_entry(self, row: pd.Series) -> str:
         return (
             f"RSI({self.rsi_window}) {row['rsi']:.1f}로 {self.threshold:g} 아래 급락, "
-            f"{self.trend}일선 {row['sma_trend']:,.2f} 위 상승 추세"
+            f"{self.trend}일선 {fmt_price(row['sma_trend'])} 위 상승 추세"
         )
 
     def describe_exit(self, row: pd.Series) -> str:
-        return f"종가 {row['close']:,.2f}가 {self.exit_sma}일선 {row['sma_exit']:,.2f} 위로 회복"
+        return f"종가 {fmt_price(row['close'])}가 {self.exit_sma}일선 {fmt_price(row['sma_exit'])} 위로 회복"
 
 
 class RegimeFilter:

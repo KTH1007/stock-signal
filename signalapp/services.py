@@ -120,6 +120,7 @@ class SignalService:
         stats = self.stats_store.load(m.key) or {}
 
         signals: list[Signal] = []
+        candidates: dict[str, list[tuple[float, Signal]]] = {k: [] for k in self.strategies}
         for sym, inst in instruments.items():
             bars = bars_by_symbol.get(sym)
             if bars is None or bars.empty or bars.index[-1] != last_ts:
@@ -127,9 +128,25 @@ class SignalService:
                     log.warning("%s: 보유 종목 %s 오늘 시세 없음", m.label, sym)
                 continue
             for key, strat in self.strategies.items():
-                sig = self._evaluate(inst, strat, bars, state, regime_ok, last_date)
-                if sig is not None:
+                result = self._evaluate(inst, strat, bars, state, regime_ok, last_date)
+                if result is None:
+                    continue
+                sig, score = result
+                if sig.side is Side.SELL:
                     signals.append(self._with_stats(sig, stats))
+                else:
+                    candidates[key].append((score, sig))
+
+        # 백테스트 계좌와 같은 규칙: 전략마다 빈 자리만큼, 점수 높은 순으로만 매수 신호를 낸다
+        for key, cands in candidates.items():
+            held = sum(1 for p in state.positions if p.strategy == key)
+            slots = max(0, m.max_positions - held)
+            cands.sort(key=lambda t: t[0], reverse=True)
+            for _, sig in cands[:slots]:
+                state.open(Position(sig.instrument.symbol, key, last_date, sig.close))
+                signals.append(self._with_stats(sig, stats))
+            if len(cands) > slots:
+                log.info("%s %s: 매수 후보 %d개 중 %d개만 알림(빈 자리 기준)", m.label, key, len(cands), slots)
 
         for title, body in build_messages(m.label, signals, self.notifier.max_length):
             self.notifier.send(title, body)
@@ -140,7 +157,7 @@ class SignalService:
         return signals
 
     def _evaluate(self, inst: Instrument, strat: Strategy, bars: pd.DataFrame, state: MarketState,
-                  regime_ok: bool, last_date: date) -> Signal | None:
+                  regime_ok: bool, last_date: date) -> tuple[Signal, float] | None:
         if len(bars) <= strat.warmup_bars:
             return None
         ev = strat.evaluate(bars)
@@ -157,11 +174,11 @@ class SignalService:
             if reason is None:
                 return None
             state.close(inst.symbol, strat.key)
-            return Signal(self.market.key, inst, strat.key, strat.name, Side.SELL, last_date, close, reason)
+            return Signal(self.market.key, inst, strat.key, strat.name, Side.SELL, last_date, close, reason), 0.0
         if bool(row["entry"]) and regime_ok:
-            state.open(Position(inst.symbol, strat.key, last_date, close))
+            score = float(row["score"]) if pd.notna(row["score"]) else 0.0
             return Signal(self.market.key, inst, strat.key, strat.name, Side.BUY, last_date, close,
-                          strat.describe_entry(row))
+                          strat.describe_entry(row)), score
         return None
 
     @staticmethod

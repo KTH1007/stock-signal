@@ -23,6 +23,16 @@ def run() -> None:
         print(f"naver chart: status={r.status_code} rows={len(parse_naver_chart(r.text))}")
     except Exception as e:
         print("naver chart error:", repr(e))
+    try:
+        got = NaverPriceSource(pause_sec=0).daily_bars(["005930", "999990"], date.today() - timedelta(days=20))
+        print("naver missing-code check:", {k: len(v) for k, v in got.items()})
+    except Exception as e:
+        print("naver missing-code error:", repr(e))
+    try:
+        got = YahooPriceSource(retry_pause_sec=1).daily_bars(["AAPL", "ZZZZQX"], date.today() - timedelta(days=20))
+        print("yahoo missing-ticker check:", {k: len(v) for k, v in got.items()})
+    except Exception as e:
+        print("yahoo missing-ticker error:", repr(e))
     for src in (WikipediaSp500(), DatasetsSp500()):
         try:
             print(type(src).__name__, len(src.instruments()))

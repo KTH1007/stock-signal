@@ -122,3 +122,19 @@ def test_ignore_regime_for_preview(tmp_path):
     data["BENCH"] = make_bars(list(np.full(n - 1, 200.0)) + [100.0])
     sigs = _service(tmp_path, data, data["AAA"].index[-1].date()).run(save=False, ignore_regime=True)
     assert [s.side for s in sigs] == [Side.BUY]
+
+
+def test_buy_alerts_limited_to_free_slots(tmp_path):
+    up = list(np.linspace(100, 160, 260))
+    n = 261
+    data = {"BENCH": make_bars(list(np.linspace(100, 200, n)))}
+    items = []
+    for i, drop in enumerate([150.0, 140.0, 155.0]):  # 낙폭이 클수록 RSI가 낮아 점수가 높다
+        data[f"S{i}"] = make_bars(up + [drop])
+        items.append(Instrument(f"S{i}", f"s{i}"))
+    m = MarketConfig("kr", "국장", FakePrices(data), FakeUniverse(items), Instrument("BENCH", "지수"),
+                     CostModel(0.0, 0.0), max_positions=2)
+    sigs = SignalService(m, [PullbackRsi2()], RegimeFilter(), JsonStateStore(tmp_path), JsonStatsStore(tmp_path),
+                         ConsoleNotifier(), today=data["S0"].index[-1].date()).run()
+    assert sorted(s.instrument.symbol for s in sigs) == ["S0", "S1"]
+    assert len(JsonStateStore(tmp_path).load("kr").positions) == 2
