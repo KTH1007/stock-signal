@@ -49,7 +49,7 @@
 기본은 ntfy입니다. 계정이 필요 없습니다.
 
 1. 폰에 ntfy 앱 설치 (Android, iOS)
-2. 앱에서 추측하기 어려운 토픽 이름으로 구독 (예: `kth-signal-8f3k2q9x`)
+2. 앱에서 추측하기 어려운 토픽 이름으로 구독 (예: `my-signal-7h2k9q4x`)
 3. `.env`에 `SIGNAL_NOTIFIER=ntfy`, `SIGNAL_NTFY_TOPIC=그 이름`
 
 텔레그램을 쓰려면 BotFather로 봇을 만들어 토큰을 받고 `SIGNAL_NOTIFIER=telegram`과 토큰, chat_id를 넣습니다.
