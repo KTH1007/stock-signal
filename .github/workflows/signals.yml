@@ -11,7 +11,7 @@ on:
       task:
         description: "실행할 작업"
         type: choice
-        options: [backtest, kr, us, test-notify]
+        options: [backtest, kr, us, test-notify, diag]
         default: backtest
 permissions:
   contents: write
@@ -42,6 +42,9 @@ jobs:
         run: |
           python -m signalapp backtest --market kr
           python -m signalapp backtest --market us
+      - name: 데이터 소스 점검
+        if: inputs.task == 'diag'
+        run: python -m signalapp diag
       - name: 알림 테스트
         if: inputs.task == 'test-notify'
         run: python -m signalapp test-notify

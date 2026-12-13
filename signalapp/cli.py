@@ -64,6 +64,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--dry-run", action="store_true")
     r.add_argument("--force", action="store_true", help="이미 처리한 날짜여도 다시 계산")
     sub.add_parser("test-notify")
+    sub.add_parser("diag")
     args = p.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -72,6 +73,11 @@ def main(argv: list[str] | None = None) -> int:
     notifier_kind = os.environ.get("SIGNAL_NOTIFIER", "console")
     strategies = default_strategies()
     state_store, stats_store = JsonStateStore(data_dir), JsonStatsStore(data_dir)
+
+    if args.cmd == "diag":
+        from signalapp import diag
+        diag.run()
+        return 0
 
     if args.cmd == "test-notify":
         from signalapp import DISCLAIMER
