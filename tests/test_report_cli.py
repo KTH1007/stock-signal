@@ -41,3 +41,17 @@ def test_cli_run_dry(tmp_path, monkeypatch, capsys):
     assert not (tmp_path / "data" / "state_us.json").exists()
     assert cli.main(["backtest", "--market", "us", "--years", "1"]) == 0
     assert "미장 breakout" in capsys.readouterr().out
+
+
+def test_cli_failure_sends_alert(tmp_path, monkeypatch):
+    import pytest
+    from signalapp.adapters.notifiers import ConsoleNotifier
+    m, data = _market()
+    data.pop("BENCH")  # 기준 ETF 시세가 안 오는 장애
+    sent = ConsoleNotifier()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(cli, "build_market", lambda key, data_dir: m)
+    monkeypatch.setattr(cli, "build_notifier", lambda kind: sent)
+    with pytest.raises(RuntimeError):
+        cli.main(["run", "--market", "us"])
+    assert sent.sent and "실행 실패" in sent.sent[0][0]

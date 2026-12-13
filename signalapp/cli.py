@@ -75,9 +75,8 @@ def main(argv: list[str] | None = None) -> int:
     state_store, stats_store = JsonStateStore(data_dir), JsonStatsStore(data_dir)
 
     if args.cmd == "diag":
-        from signalapp import diag, diag2
+        from signalapp import diag
         diag.run()
-        diag2.run()
         return 0
 
     if args.cmd == "test-notify":
@@ -86,6 +85,25 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     market = build_market(args.market, data_dir)
+    try:
+        _run_command(args, market, strategies, state_store, stats_store, notifier_kind)
+    except Exception as e:
+        # 데이터 소스 장애 등으로 실패하면 조용히 넘어가지 않도록 폰으로도 알린다
+        if not getattr(args, "dry_run", False):
+            try:
+                build_notifier(notifier_kind).send(
+                    f"{market.label} 신호 앱 실행 실패",
+                    f"{args.cmd} 실행 중 오류가 났습니다: {type(e).__name__}: {str(e)[:300]}\n"
+                    "오늘 신호가 빠졌을 수 있습니다. GitHub Actions 기록을 확인해 주세요.")
+            except Exception:
+                logging.exception("실패 알림도 보내지 못했습니다")
+        raise
+    report.write(report_dir / f"{market.key}.html",
+                 report.render(market.label, stats_store.load(market.key), state_store.load(market.key), strategies))
+    return 0
+
+
+def _run_command(args, market, strategies, state_store, stats_store, notifier_kind) -> None:
     if args.cmd == "backtest":
         payload = BacktestService(market, strategies, RegimeFilter(), stats_store).run(args.years)
         for key, st in payload["strategies"].items():
@@ -97,7 +115,3 @@ def main(argv: list[str] | None = None) -> int:
         notifier = ConsoleNotifier() if args.dry_run else build_notifier(notifier_kind)
         SignalService(market, strategies, RegimeFilter(), state_store, stats_store, notifier).run(
             force=args.force, save=not args.dry_run)
-
-    report.write(report_dir / f"{market.key}.html",
-                 report.render(market.label, stats_store.load(market.key), state_store.load(market.key), strategies))
-    return 0

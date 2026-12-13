@@ -20,7 +20,7 @@ USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTM
 
 def normalize(df: pd.DataFrame) -> pd.DataFrame:
     if df is None or df.empty:
-        return pd.DataFrame(columns=COLUMNS)
+        return pd.DataFrame(columns=COLUMNS, index=pd.DatetimeIndex([], name="Date"))
     df = df[[c for c in COLUMNS if c in df.columns]].copy()
     idx = pd.to_datetime(df.index)
     if getattr(idx, "tz", None) is not None:
@@ -66,7 +66,7 @@ _NAVER_ITEM = re.compile(r'<item data="([^"]+)"\s*/>')
 def parse_naver_chart(text: str) -> pd.DataFrame:
     rows = _NAVER_ITEM.findall(text)
     if not rows:
-        return pd.DataFrame(columns=COLUMNS)
+        return normalize(None)
     df = pd.read_csv(StringIO("\n".join(rows)), sep="|", header=None, dtype={0: str})
     df.columns = ["Date", *COLUMNS]
     df["Date"] = pd.to_datetime(df["Date"], format="%Y%m%d")
@@ -98,6 +98,9 @@ class NaverPriceSource(PriceSource):
                 df = parse_naver_chart(r.text)
             except Exception as e:  # 한 종목 실패가 전체를 멈추지 않게 한다
                 log.warning("naver: %s 실패: %s", sym, e)
+                continue
+            if df.empty:
+                log.warning("naver: %s 시세 없음(없는 코드이거나 상장폐지)", sym)
                 continue
             df = df[df.index >= pd.Timestamp(start)]
             if not df.empty:

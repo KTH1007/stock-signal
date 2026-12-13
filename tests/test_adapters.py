@@ -6,8 +6,8 @@ import pandas as pd
 from signalapp.adapters.notifiers import ConsoleNotifier, NtfyNotifier, TelegramNotifier
 from signalapp.adapters.prices import normalize, parse_naver_chart
 from signalapp.adapters.storage import JsonStateStore, JsonStatsStore
-from signalapp.adapters.universe import (CachedUniverse, is_common_stock, parse_naver_market_sum, read_csv,
-                                         write_csv)
+from signalapp.adapters.universe import (CachedUniverse, FallbackUniverse, NaverMarketCap, is_common_stock,
+                                         parse_naver_market_value, read_csv, write_csv)
 from signalapp.domain import Instrument, MarketState, Position
 from tests.conftest import FakeUniverse
 
@@ -31,11 +31,58 @@ def test_normalize_drops_tz_and_duplicates():
     assert out.index.tz is None and len(out) == 2 and out["Close"].iloc[0] == 1.5
 
 
-def test_parse_naver_market_sum_and_filter():
-    items = parse_naver_market_sum((FIX / "naver_market_sum.html").read_text(encoding="utf-8"))
-    assert [i.symbol for i in items] == ["005930", "000660", "005935", "0126Z0", "123410"]
+def _market_value():
+    import json
+    return json.loads((FIX / "naver_market_value.json").read_text(encoding="utf-8"))
+
+
+def test_parse_naver_market_value_and_filter():
+    items = parse_naver_market_value(_market_value())
+    assert [i.symbol for i in items] == ["005930", "000660", "005935", "0126Z0", "123410"]  # ETF 제외
     kept = [i.symbol for i in items if is_common_stock(i)]
     assert kept == ["005930", "000660", "0126Z0"]
+
+
+class JsonResp:
+    def __init__(self, payload, status=200):
+        self.payload, self.status_code = payload, status
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise RuntimeError(f"HTTP {self.status_code}")
+
+    def json(self):
+        return self.payload
+
+
+class PagedSession:
+    def __init__(self, pages):
+        self.pages, self.headers, self.calls = pages, {}, []
+
+    def get(self, url, params=None, timeout=None):
+        self.calls.append(params["page"])
+        return JsonResp(self.pages[params["page"] - 1] if params["page"] <= len(self.pages) else {"stocks": []})
+
+
+def test_naver_market_cap_pages_until_top():
+    sess = PagedSession([_market_value(), _market_value()])
+    items = NaverMarketCap("KOSPI", top=5, session=sess).instruments()
+    assert len(items) == 5 and sess.calls == [1, 2]
+    sess2 = PagedSession([_market_value()])
+    assert len(NaverMarketCap("KOSPI", top=50, session=sess2).instruments()) == 3  # 빈 페이지에서 멈춤
+
+
+def test_fallback_universe():
+    class Boom(FakeUniverse):
+        def instruments(self):
+            raise ConnectionError("503")
+
+    few = FakeUniverse([Instrument("A", "a")])
+    many = FakeUniverse([Instrument(str(i), str(i)) for i in range(5)])
+    assert len(FallbackUniverse(Boom([]), few, many, min_count=3).instruments()) == 5
+    import pytest
+    with pytest.raises(RuntimeError):
+        FallbackUniverse(Boom([]), Boom([])).instruments()
 
 
 def test_cached_universe_falls_back(tmp_path):
@@ -112,3 +159,30 @@ def test_ntfy_requires_topic():
     import pytest
     with pytest.raises(ValueError):
         NtfyNotifier("")
+
+
+class ChartSession:
+    """종목마다 다른 응답: 정상, 예외, 빈 응답."""
+
+    def __init__(self):
+        self.headers = {}
+
+    def get(self, url, params=None, timeout=None):
+        sym = params["symbol"]
+        if sym == "DOWN":
+            raise ConnectionError("down")
+
+        class R:
+            status_code = 200
+            text = (FIX / "naver_chart.xml").read_text(encoding="utf-8") if sym == "005930" else "<protocol/>"
+
+            def raise_for_status(self):
+                pass
+        return R()
+
+
+def test_naver_price_source_survives_failures():
+    from signalapp.adapters.prices import NaverPriceSource
+    src = NaverPriceSource(pause_sec=0, session=ChartSession())
+    out = src.daily_bars(["005930", "DOWN", "999990"], date(2024, 1, 1))
+    assert list(out) == ["005930"]

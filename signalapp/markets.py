@@ -5,8 +5,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from signalapp.adapters.prices import NaverPriceSource, YahooPriceSource
-from signalapp.adapters.universe import (CachedUniverse, CompositeUniverse, FileUniverse, NaverMarketCap,
-                                         WikipediaSp500)
+from signalapp.adapters.universe import (CachedUniverse, CompositeUniverse, DatasetsSp500, FallbackUniverse,
+                                         FileUniverse, NaverMarketCap, WikipediaSp500)
 from signalapp.costs import KR_COSTS, US_COSTS, CostModel
 from signalapp.domain import Instrument
 from signalapp.ports import PriceSource, UniverseSource
@@ -25,7 +25,8 @@ class MarketConfig:
 
 def us_market(data_dir: Path, max_positions: int = 10, universe_file: Path | None = None) -> MarketConfig:
     universe: UniverseSource = (FileUniverse(universe_file) if universe_file
-                                else CachedUniverse(WikipediaSp500(), data_dir / "universe_us.csv"))
+                                else CachedUniverse(FallbackUniverse(WikipediaSp500(), DatasetsSp500(), min_count=400),
+                                                 data_dir / "universe_us.csv"))
     return MarketConfig(
         key="us", label="미장", price_source=YahooPriceSource(), universe=universe,
         benchmark=Instrument("SPY", "SPDR S&P 500 ETF"), costs=US_COSTS, max_positions=max_positions,

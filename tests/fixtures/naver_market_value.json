@@ -1,0 +1,8 @@
+{"stocks": [
+ {"stockEndType": "stock", "itemCode": "005930", "stockName": "삼성전자"},
+ {"stockEndType": "stock", "itemCode": "000660", "stockName": "SK하이닉스"},
+ {"stockEndType": "stock", "itemCode": "005935", "stockName": "삼성전자우"},
+ {"stockEndType": "etf", "itemCode": "069500", "stockName": "KODEX 200"},
+ {"stockEndType": "stock", "itemCode": "0126Z0", "stockName": "신규코드종목"},
+ {"stockEndType": "stock", "itemCode": "123410", "stockName": "하나스팩30호"}
+], "totalCount": 6, "page": 1, "pageSize": 100}

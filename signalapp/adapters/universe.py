@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import csv
 import logging
-import re
 from io import StringIO
 from pathlib import Path
 
@@ -77,11 +76,17 @@ class WikipediaSp500(UniverseSource):
         ]
 
 
-_NAVER_ROW = re.compile(r'<a href="/item/main\.naver\?code=([0-9A-Z]{6})" class="tltle">([^<]+)</a>')
-
-
-def parse_naver_market_sum(html: str) -> list[Instrument]:
-    return [Instrument(code, name.strip()) for code, name in _NAVER_ROW.findall(html)]
+def parse_naver_market_value(payload: dict) -> list[Instrument]:
+    """네이버 증권 모바일 API(시가총액 순) 응답에서 주식만 뽑는다. ETF 등은 stockEndType이 다르다."""
+    out = []
+    for s in payload.get("stocks", []):
+        if s.get("stockEndType", "stock") != "stock":
+            continue
+        code = str(s.get("itemCode", "")).strip()
+        name = str(s.get("stockName", "")).strip()
+        if code and name:
+            out.append(Instrument(code, name))
+    return out
 
 
 def is_common_stock(item: Instrument) -> bool:
@@ -94,29 +99,66 @@ def is_common_stock(item: Instrument) -> bool:
 
 
 class NaverMarketCap(UniverseSource):
-    """네이버 금융 시가총액 순위. KOSPI(sosok=0) 또는 KOSDAQ(sosok=1) 상위 top개 보통주."""
+    """네이버 증권 시가총액 순위(모바일 API). KOSPI 또는 KOSDAQ 상위 top개 보통주. 로그인 없음, 비공식."""
 
-    URL = "https://finance.naver.com/sise/sise_market_sum.naver"
+    URL = "https://m.stock.naver.com/api/stocks/marketValue/{market}"
 
-    def __init__(self, market: str = "KOSPI", top: int = 200, session: requests.Session | None = None):
-        self.sosok = {"KOSPI": 0, "KOSDAQ": 1}[market.upper()]
+    def __init__(self, market: str = "KOSPI", top: int = 200, page_size: int = 100,
+                 session: requests.Session | None = None):
+        self.market = market.upper()
+        if self.market not in ("KOSPI", "KOSDAQ"):
+            raise ValueError(f"지원하지 않는 시장: {market}")
         self.top = top
+        self.page_size = page_size
         self.session = session or requests.Session()
         self.session.headers.setdefault("User-Agent", USER_AGENT)
 
     def instruments(self) -> list[Instrument]:
         items: list[Instrument] = []
         page = 1
-        while len(items) < self.top and page <= 40:
-            r = self.session.get(self.URL, params={"sosok": self.sosok, "page": page}, timeout=15)
+        while len(items) < self.top and page <= 30:
+            r = self.session.get(self.URL.format(market=self.market),
+                                 params={"page": page, "pageSize": self.page_size}, timeout=15)
             r.raise_for_status()
-            html = r.content.decode("euc-kr", errors="replace")
-            found = parse_naver_market_sum(html)
+            found = parse_naver_market_value(r.json())
             if not found:
                 break
             items.extend(i for i in found if is_common_stock(i))
             page += 1
         return items[: self.top]
+
+
+class FallbackUniverse(UniverseSource):
+    """앞 소스가 실패하거나 너무 적게 주면 다음 소스를 쓴다."""
+
+    def __init__(self, *sources: UniverseSource, min_count: int = 1):
+        self.sources = sources
+        self.min_count = min_count
+
+    def instruments(self) -> list[Instrument]:
+        last_error: Exception | None = None
+        for s in self.sources:
+            try:
+                items = s.instruments()
+                if len(items) >= self.min_count:
+                    return items
+                log.warning("%s: %d개만 받아서 다음 소스로", type(s).__name__, len(items))
+            except Exception as e:
+                last_error = e
+                log.warning("%s 실패: %s", type(s).__name__, e)
+        raise RuntimeError(f"모든 종목 목록 소스가 실패했습니다: {last_error}")
+
+
+class DatasetsSp500(UniverseSource):
+    """GitHub datasets/s-and-p-500-companies CSV. 위키백과가 안 될 때 대체용."""
+
+    URL = "https://raw.githubusercontent.com/datasets/s-and-p-500-companies/main/data/constituents.csv"
+
+    def instruments(self) -> list[Instrument]:
+        r = requests.get(self.URL, headers={"User-Agent": USER_AGENT}, timeout=20)
+        r.raise_for_status()
+        rows = csv.DictReader(StringIO(r.text))
+        return [Instrument(row["Symbol"].strip().replace(".", "-"), row["Security"].strip()) for row in rows]
 
 
 class CompositeUniverse(UniverseSource):
