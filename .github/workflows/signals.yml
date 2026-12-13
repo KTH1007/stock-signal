@@ -13,6 +13,10 @@ on:
         type: choice
         options: [backtest, kr, us, test-notify, diag]
         default: backtest
+      dry_run:
+        description: "알림 대신 로그로만 출력하고 상태를 저장하지 않음"
+        type: boolean
+        default: false
 permissions:
   contents: write
 concurrency: signals
@@ -33,10 +37,10 @@ jobs:
       - run: pip install -r requirements.txt
       - name: 국장 신호
         if: github.event.schedule == '10 7 * * 1-5' || inputs.task == 'kr'
-        run: python -m signalapp run --market kr
+        run: python -m signalapp run --market kr ${{ inputs.dry_run && '--dry-run' || '' }}
       - name: 미장 신호
         if: github.event.schedule == '30 22 * * 1-5' || inputs.task == 'us'
-        run: python -m signalapp run --market us
+        run: python -m signalapp run --market us ${{ inputs.dry_run && '--dry-run' || '' }}
       - name: 백테스트 갱신
         if: github.event.schedule == '0 0 * * 0' || inputs.task == 'backtest'
         run: |
