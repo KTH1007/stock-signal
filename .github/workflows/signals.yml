@@ -26,6 +26,7 @@ jobs:
     env:
       SIGNAL_NOTIFIER: ntfy
       SIGNAL_NTFY_TOPIC: ${{ secrets.SIGNAL_NTFY_TOPIC }}
+      SIGNAL_ALERTED_FILE: /tmp/signal_alerted
       SIGNAL_TELEGRAM_TOKEN: ${{ secrets.SIGNAL_TELEGRAM_TOKEN }}
       SIGNAL_TELEGRAM_CHAT_ID: ${{ secrets.SIGNAL_TELEGRAM_CHAT_ID }}
     steps:
@@ -69,5 +70,21 @@ jobs:
           git config user.name "signal-bot"
           git config user.email "signal-bot@users.noreply.github.com"
           git add data/
-          git diff --cached --quiet || git commit -m "chore: update signal state"
-          git push
+          git diff --cached --quiet && exit 0
+          git commit -m "chore: update signal state"
+          # 다른 실행이 먼저 상태를 올렸을 수 있다. 시장마다 파일이 달라 rebase가 깨끗하게 된다.
+          for i in 1 2 3 4; do
+            git push && exit 0
+            sleep $((i * 5))
+            git pull --rebase origin main
+          done
+          exit 1
+
+      - name: 실패 알림
+        # 파이썬 쪽에서 이미 자세한 실패 알림을 보냈으면 건너뛴다 (설치, 저장 단계 실패만 여기서 알림)
+        if: failure() && env.SIGNAL_NTFY_TOPIC != ''
+        run: |
+          [ -f "$SIGNAL_ALERTED_FILE" ] && exit 0
+          jq -n --arg t "$SIGNAL_NTFY_TOPIC" \
+            '{topic: $t, title: "신호 앱 실행 실패", message: "GitHub Actions 실행이 실패했습니다. 저장소 Actions 탭에서 로그를 확인해 주세요."}' \
+            | curl -sS -m 20 -H "Content-Type: application/json" --data-binary @- https://ntfy.sh > /dev/null

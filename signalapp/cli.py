@@ -98,6 +98,9 @@ def main(argv: list[str] | None = None) -> int:
                     f"{market.label} 신호 앱 실행 실패",
                     f"{args.cmd} 실행 중 오류가 났습니다: {type(e).__name__}: {str(e)[:300]}\n"
                     "오늘 신호가 빠졌을 수 있습니다. GitHub Actions 기록을 확인해 주세요.")
+                marker = os.environ.get("SIGNAL_ALERTED_FILE")
+                if marker:  # 워크플로의 실패 알림 단계가 같은 실패를 두 번 알리지 않도록 표시
+                    Path(marker).write_text("1")
             except Exception:
                 logging.exception("실패 알림도 보내지 못했습니다")
         raise
