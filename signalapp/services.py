@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 import math
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import pandas as pd
 
@@ -88,8 +88,9 @@ class BacktestService:
 class SignalService:
     def __init__(self, market: MarketConfig, strategies: list[Strategy], regime: RegimeFilter,
                  state_store: StateStore, stats_store: StatsStore, notifier: Notifier,
-                 today: date | None = None, lookback_days: int = 450):
+                 today: date | None = None, lookback_days: int = 450, now: datetime | None = None):
         self.market = market
+        self.now = now
         self.strategies = {s.key: s for s in strategies}
         self.regime = regime
         self.state_store = state_store
@@ -103,7 +104,8 @@ class SignalService:
         m = self.market
         state = self.state_store.load(m.key)
         start = self.today - timedelta(days=self.lookback_days)
-        bench = m.price_source.daily_bars([m.benchmark.symbol], start).get(m.benchmark.symbol)
+        cutoff = self._last_complete_date()
+        bench = _trim(m.price_source.daily_bars([m.benchmark.symbol], start).get(m.benchmark.symbol), cutoff)
         if bench is None or bench.empty:
             raise RuntimeError(f"벤치마크 {m.benchmark.symbol} 시세를 받지 못했습니다")
         last_ts = bench.index[-1]
@@ -116,7 +118,7 @@ class SignalService:
         instruments = {i.symbol: i for i in m.universe.instruments()}
         for p in state.positions:
             instruments.setdefault(p.symbol, Instrument(p.symbol, p.symbol))
-        bars_by_symbol = m.price_source.daily_bars(list(instruments), start)
+        bars_by_symbol = {k: _trim(v, cutoff) for k, v in m.price_source.daily_bars(list(instruments), start).items()}
         stats = self.stats_store.load(m.key) or {}
 
         signals: list[Signal] = []
@@ -156,6 +158,12 @@ class SignalService:
         log.info("%s %s: 시장 필터 %s, 신호 %d개", m.label, last_date, "통과" if regime_ok else "막힘", len(signals))
         return signals
 
+    def _last_complete_date(self) -> date | None:
+        session = self.market.session
+        if session is None:
+            return None
+        return session.last_complete_date(self.now or datetime.now(timezone.utc))
+
     def _evaluate(self, inst: Instrument, strat: Strategy, bars: pd.DataFrame, state: MarketState,
                   regime_ok: bool, last_date: date) -> tuple[Signal, float] | None:
         if len(bars) <= strat.warmup_bars:
@@ -193,3 +201,10 @@ class SignalService:
             symbol_stats=SymbolStats.from_dict(sym) if sym else (SymbolStats(0, 0.0, 0.0, 0.0) if g else None),
             strategy_stats=StrategyStats.from_dict(g) if g else None,
         )
+
+
+def _trim(bars: pd.DataFrame | None, cutoff: date | None) -> pd.DataFrame | None:
+    """장중이라 아직 확정되지 않은 오늘 일봉을 뺀다."""
+    if bars is None or cutoff is None or bars.empty:
+        return bars
+    return bars[bars.index.date <= cutoff]

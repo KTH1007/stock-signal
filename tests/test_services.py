@@ -138,3 +138,39 @@ def test_buy_alerts_limited_to_free_slots(tmp_path):
                          ConsoleNotifier(), today=data["S0"].index[-1].date()).run()
     assert sorted(s.instrument.symbol for s in sigs) == ["S0", "S1"]
     assert len(JsonStateStore(tmp_path).load("kr").positions) == 2
+
+
+def test_trading_session_cutoff():
+    from datetime import datetime, timezone
+    from signalapp.markets import KR_SESSION, US_SESSION
+    # 2026-12-14 12:30 KST (장중) -> 전날까지만 확정
+    assert str(KR_SESSION.last_complete_date(datetime(2026, 12, 14, 3, 30, tzinfo=timezone.utc))) == "2026-12-13"
+    # 16:10 KST -> 오늘 확정
+    assert str(KR_SESSION.last_complete_date(datetime(2026, 12, 14, 7, 10, tzinfo=timezone.utc))) == "2026-12-14"
+    # 미국 장 마감 뒤(17:30 ET)
+    assert str(US_SESSION.last_complete_date(datetime(2026, 12, 14, 22, 30, tzinfo=timezone.utc))) == "2026-12-14"
+    # 미국 장중(11:00 ET)
+    assert str(US_SESSION.last_complete_date(datetime(2026, 12, 14, 16, 0, tzinfo=timezone.utc))) == "2026-12-13"
+
+
+def test_in_progress_bar_is_ignored(tmp_path):
+    """장중에 돌려도 확정 전 오늘 일봉은 쓰지 않고, 마감 뒤 실행이 건너뛰지 않는다."""
+    import dataclasses
+    from datetime import datetime, time as dtime
+    from zoneinfo import ZoneInfo
+    from signalapp.markets import TradingSession
+    data = _data([150.0])
+    last = data["AAA"].index[-1].date()
+    session = TradingSession("Asia/Seoul", dtime(15, 30))
+    m = dataclasses.replace(_market(FakePrices(data), ITEMS), session=session)
+    store = JsonStateStore(tmp_path)
+
+    def svc(hour):
+        now = datetime.combine(last, dtime(hour, 0), tzinfo=ZoneInfo("Asia/Seoul"))
+        return SignalService(m, [PullbackRsi2()], RegimeFilter(), store, JsonStatsStore(tmp_path),
+                             ConsoleNotifier(), today=last, now=now)
+
+    assert svc(12).run() == []  # 장중: 급락한 오늘 봉은 아직 반영 안 함
+    assert store.load("kr").last_bar_date < last
+    sigs = svc(17).run()  # 마감 뒤: 오늘 봉으로 계산
+    assert [(s.instrument.symbol, s.side) for s in sigs] == [("AAA", Side.BUY)]
