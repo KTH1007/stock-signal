@@ -64,3 +64,12 @@ def build_messages(market_label: str, signals: list[Signal], max_length: int) ->
         title = f"{market_label} {date_str} 매수 {n_buy} 매도 {n_sell}{part}"
         out.append((title, "\n\n".join(blocks) + footer))
     return out
+
+
+def build_quiet_message(market_label: str, bar_date, regime_ok: bool, held: int) -> tuple[str, str]:
+    """신호가 없는 날에도 실행이 됐다는 걸 알 수 있게 보내는 짧은 알림."""
+    reason = ("시장 필터 통과, 조건에 맞는 종목 없음" if regime_ok
+              else "지수가 200일 평균선 아래라 새 매수는 막아 둔 상태")
+    title = f"{market_label} {bar_date.isoformat()} 신호 없음"
+    body = f"{bar_date.isoformat()} 종가 기준 매수, 매도 신호가 없습니다.\n{reason}\n가상 보유 종목 {held}개"
+    return title, body

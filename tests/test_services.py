@@ -174,3 +174,34 @@ def test_in_progress_bar_is_ignored(tmp_path):
     assert store.load("kr").last_bar_date < last
     sigs = svc(17).run()  # 마감 뒤: 오늘 봉으로 계산
     assert [(s.instrument.symbol, s.side) for s in sigs] == [("AAA", Side.BUY)]
+
+
+class _Recorder(ConsoleNotifier):
+    def __init__(self):
+        super().__init__()
+        self.sent = []
+
+    def send(self, title, body):
+        self.sent.append((title, body))
+
+
+def test_quiet_day_sends_short_notice(tmp_path):
+    data = _data([])  # 조건에 맞는 종목 없음
+    today = data["AAA"].index[-1].date()
+    rec = _Recorder()
+    m = _market(FakePrices(data), ITEMS)
+    svc = SignalService(m, [PullbackRsi2()], RegimeFilter(), JsonStateStore(tmp_path), JsonStatsStore(tmp_path),
+                        rec, today=today, notify_quiet=True)
+    assert svc.run() == []
+    assert len(rec.sent) == 1 and "신호 없음" in rec.sent[0][0]
+    assert svc.run() == [] and len(rec.sent) == 1  # 같은 날 재실행은 건너뛰어 두 번 보내지 않음
+
+
+def test_quiet_notice_off_by_default(tmp_path):
+    data = _data([])
+    today = data["AAA"].index[-1].date()
+    rec = _Recorder()
+    m = _market(FakePrices(data), ITEMS)
+    SignalService(m, [PullbackRsi2()], RegimeFilter(), JsonStateStore(tmp_path), JsonStatsStore(tmp_path),
+                  rec, today=today).run()
+    assert rec.sent == []

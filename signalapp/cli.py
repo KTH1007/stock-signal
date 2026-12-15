@@ -119,5 +119,7 @@ def _run_command(args, market, strategies, state_store, stats_store, notifier_ki
                   f"MDD {st['benchmark_mdd'] * 100:.1f}%")
     else:
         notifier = ConsoleNotifier() if args.dry_run else build_notifier(notifier_kind)
-        SignalService(market, strategies, RegimeFilter(), state_store, stats_store, notifier).run(
+        quiet = os.environ.get("SIGNAL_NOTIFY_QUIET", "1") not in ("0", "false", "no")
+        SignalService(market, strategies, RegimeFilter(), state_store, stats_store, notifier,
+                      notify_quiet=quiet).run(
             force=args.force, save=not args.dry_run, ignore_regime=args.ignore_regime)

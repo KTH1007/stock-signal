@@ -10,7 +10,7 @@ import pandas as pd
 from signalapp.backtest import PortfolioSimulator, TradeSimulator, strategy_stats, symbol_stats
 from signalapp.domain import Instrument, MarketState, Position, Side, Signal, StrategyStats, SymbolStats
 from signalapp.markets import MarketConfig
-from signalapp.message import build_messages
+from signalapp.message import build_messages, build_quiet_message
 from signalapp.ports import Notifier, StateStore, StatsStore
 from signalapp.strategies import RegimeFilter, Strategy
 
@@ -88,8 +88,10 @@ class BacktestService:
 class SignalService:
     def __init__(self, market: MarketConfig, strategies: list[Strategy], regime: RegimeFilter,
                  state_store: StateStore, stats_store: StatsStore, notifier: Notifier,
-                 today: date | None = None, lookback_days: int = 450, now: datetime | None = None):
+                 today: date | None = None, lookback_days: int = 450, now: datetime | None = None,
+                 notify_quiet: bool = False):
         self.market = market
+        self.notify_quiet = notify_quiet
         self.now = now
         self.strategies = {s.key: s for s in strategies}
         self.regime = regime
@@ -150,7 +152,10 @@ class SignalService:
             if len(cands) > slots:
                 log.info("%s %s: 매수 후보 %d개 중 %d개만 알림(빈 자리 기준)", m.label, key, len(cands), slots)
 
-        for title, body in build_messages(m.label, signals, self.notifier.max_length):
+        messages = build_messages(m.label, signals, self.notifier.max_length)
+        if not messages and self.notify_quiet:
+            messages = [build_quiet_message(m.label, last_date, regime_ok, len(state.positions))]
+        for title, body in messages:
             self.notifier.send(title, body)
         state.last_bar_date = last_date
         if save:
