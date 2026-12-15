@@ -94,3 +94,5 @@ jobs:
           jq -n --arg t "$SIGNAL_NTFY_TOPIC" \
             '{topic: $t, title: "신호 앱 실행 실패", message: "GitHub Actions 실행이 실패했습니다. 저장소 Actions 탭에서 로그를 확인해 주세요."}' \
             | curl -sS -m 20 -H "Content-Type: application/json" --data-binary @- https://ntfy.sh > /dev/null
+
+            
