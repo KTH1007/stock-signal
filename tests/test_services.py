@@ -205,3 +205,16 @@ def test_quiet_notice_off_by_default(tmp_path):
     SignalService(m, [PullbackRsi2()], RegimeFilter(), JsonStateStore(tmp_path), JsonStatsStore(tmp_path),
                   rec, today=today).run()
     assert rec.sent == []
+
+
+def test_ntfy_messages_fit_byte_limit():
+    """ntfy는 본문 4096바이트 제한이라, 한글 신호 20개도 바이트 기준으로 나눠야 한다."""
+    from signalapp.adapters.notifiers import NtfyNotifier
+    from signalapp.domain import Signal
+    n = NtfyNotifier("t")
+    sigs = [Signal("us", Instrument(f"S{i}", f"한글종목이름{i}"), "breakout", "추세 돌파", Side.BUY,
+                   date(2024, 1, 2), 10.0, "55일 최고 종가를 넘어선 한글 근거 문장 " * 3) for i in range(20)]
+    msgs = build_messages("미장", sigs, n.max_length, n.measure)
+    assert len(msgs) > 1
+    assert all(len(body.encode("utf-8")) <= 4096 for _, body in msgs)
+    assert sum(body.count("[매수]") for _, body in msgs) == 20

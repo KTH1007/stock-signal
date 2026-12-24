@@ -152,7 +152,7 @@ class SignalService:
             if len(cands) > slots:
                 log.info("%s %s: 매수 후보 %d개 중 %d개만 알림(빈 자리 기준)", m.label, key, len(cands), slots)
 
-        messages = build_messages(m.label, signals, self.notifier.max_length)
+        messages = build_messages(m.label, signals, self.notifier.max_length, self.notifier.measure)
         if not messages and self.notify_quiet:
             messages = [build_quiet_message(m.label, last_date, regime_ok, len(state.positions))]
         for title, body in messages:

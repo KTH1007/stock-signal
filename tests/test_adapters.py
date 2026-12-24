@@ -2,6 +2,8 @@ from datetime import date
 from pathlib import Path
 
 import pandas as pd
+import pytest
+import requests
 
 from signalapp.adapters.notifiers import ConsoleNotifier, NtfyNotifier, TelegramNotifier
 from signalapp.adapters.prices import normalize, parse_naver_chart
@@ -121,17 +123,23 @@ def test_stats_store_roundtrip(tmp_path):
 
 
 class FakeResponse:
+    def __init__(self, status_code=200, headers=None):
+        self.status_code = status_code
+        self.headers = headers or {}
+
     def raise_for_status(self):
-        pass
+        if self.status_code >= 400:
+            raise requests.HTTPError(f"{self.status_code} Error")
 
 
 class FakeSession:
-    def __init__(self):
+    def __init__(self, statuses=None):
         self.posts = []
+        self.statuses = list(statuses or [])
 
     def post(self, url, json=None, timeout=None):
         self.posts.append((url, json))
-        return FakeResponse()
+        return FakeResponse(self.statuses.pop(0) if self.statuses else 200)
 
 
 def test_ntfy_posts_json_with_unicode_title():
@@ -201,3 +209,23 @@ def test_yahoo_retries_missing(monkeypatch):
     monkeypatch.setattr(prices.YahooPriceSource, "_download", fake)
     out = prices.YahooPriceSource(retry_pause_sec=0).daily_bars(["SPY", "AAPL"], date(2024, 1, 1))
     assert set(out) == {"SPY", "AAPL"} and calls == [["SPY", "AAPL"], ["SPY"]]
+
+
+def test_ntfy_retries_on_server_error_then_succeeds():
+    sess = FakeSession([500, 429, 200])
+    NtfyNotifier("t", session=sess, backoff_sec=0).send("제목", "본문")
+    assert len(sess.posts) == 3
+
+
+def test_ntfy_gives_up_after_retries():
+    sess = FakeSession([500, 500, 500])
+    with pytest.raises(requests.HTTPError):
+        NtfyNotifier("t", session=sess, retries=2, backoff_sec=0).send("제목", "본문")
+    assert len(sess.posts) == 3
+
+
+def test_ntfy_does_not_retry_client_error():
+    sess = FakeSession([400])
+    with pytest.raises(requests.HTTPError):
+        NtfyNotifier("t", session=sess, backoff_sec=0).send("제목", "본문")
+    assert len(sess.posts) == 1

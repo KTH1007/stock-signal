@@ -1,6 +1,8 @@
 """알림 문구 만들기. 모든 알림 끝에 과거 데이터 규칙이라는 안내를 붙인다."""
 from __future__ import annotations
 
+from typing import Callable
+
 from signalapp import DISCLAIMER
 from signalapp.domain import Side, Signal
 from signalapp.indicators import fmt_price
@@ -38,22 +40,27 @@ def format_signal(s: Signal) -> str:
     return "\n".join(lines)
 
 
-def build_messages(market_label: str, signals: list[Signal], max_length: int) -> list[tuple[str, str]]:
-    """신호를 알림 여러 개로 나눈다. 각 알림 끝에 안내 문구가 붙는다."""
+def build_messages(market_label: str, signals: list[Signal], max_length: int,
+                   measure: Callable[[str], int] = len) -> list[tuple[str, str]]:
+    """신호를 알림 여러 개로 나눈다. 각 알림 끝에 안내 문구가 붙는다.
+
+    measure는 알림 채널이 길이를 재는 방식이다(ntfy는 UTF-8 바이트, 텔레그램은 글자 수).
+    """
     if not signals:
         return []
     ordered = sorted(signals, key=lambda s: (s.side is not Side.SELL, s.strategy_key, s.instrument.symbol))
     footer = f"\n\n{DISCLAIMER}"
-    budget = max(200, max_length - len(footer) - 50)
+    budget = max(200, max_length - measure(footer) - 50)
     chunks: list[list[str]] = [[]]
     size = 0
     for s in ordered:
         block = format_signal(s)
-        if chunks[-1] and size + len(block) + 2 > budget:
+        block_size = measure(block) + 2
+        if chunks[-1] and size + block_size > budget:
             chunks.append([])
             size = 0
         chunks[-1].append(block)
-        size += len(block) + 2
+        size += block_size
     n_buy = sum(1 for s in signals if s.side is Side.BUY)
     n_sell = len(signals) - n_buy
     date_str = max(s.bar_date for s in signals).isoformat()
