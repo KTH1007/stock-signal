@@ -1,5 +1,5 @@
 {
-  "last_bar_date": "2026-12-23",
+  "last_bar_date": "2026-12-24",
   "positions": [
     {
       "symbol": "PANW",
@@ -60,12 +60,6 @@
       "strategy": "breakout",
       "signal_date": "2026-12-23",
       "signal_close": 212.47999572753906
-    },
-    {
-      "symbol": "CLX",
-      "strategy": "pullback",
-      "signal_date": "2026-12-23",
-      "signal_close": 103.69999694824219
     }
   ]
 }
