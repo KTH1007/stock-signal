@@ -1,5 +1,5 @@
 {
-  "last_bar_date": "2026-12-28",
+  "last_bar_date": "2026-12-29",
   "positions": [
     {
       "symbol": "PANW",
@@ -66,12 +66,6 @@
       "strategy": "pullback",
       "signal_date": "2026-12-28",
       "signal_close": 17.899999618530273
-    },
-    {
-      "symbol": "MRNA",
-      "strategy": "pullback",
-      "signal_date": "2026-12-28",
-      "signal_close": 234.82000732421875
     }
   ]
 }
